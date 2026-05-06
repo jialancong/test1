@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>手势驾驶模拟器 | 积分挑战·休闲难度</title>
+  <script src="https://cdn.tailwindcss.com">
+  </script>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    
+    #video-container {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      background: #000;
+    }
+    
+    #input-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      -webkit-transform: scaleX(-1);
+    }
+    
+    #three-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+    
+    #preview-container {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      width: 240px;
+      height: 180px;
+      z-index: 15;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7);
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      background: #000;
+      transform: scaleX(-1);
+      -webkit-transform: scaleX(-1);
+      pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    
+    #preview-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    
+    .ui-overlay {
+      position: fixed;
+      z-index: 10;
+      pointer-events: auto;
+    }
+    
+    .loader {
+      border: 4px solid rgba(255, 255, 255, 0.3);
+      border-radius: 50%;
+      border-top-color: #fff;
+      width: 40px;
+      height: 40px;
+      animation: spin 1s linear infinite;
+      margin: 0 auto;
+    }
+    
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    
+    .brake-btn {
+      width: 70px;
+      height: 70px;
+      border-radius: 50%;
+      background: rgba(220, 38, 38, 0.85);
+      backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      color: white;
+      font-size: 20px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      border: 2px solid rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+      transition: all 0.15s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    
+    .brake-btn:active {
+      transform: scale(0.9);
+      background: rgba(185, 28, 28, 0.95);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+    }
+    
+    .wheel-indicator {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(8px);
+      position: relative;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+    }
+    
+    .wheel-dot {
+      width: 12px;
+      height: 12px;
+      background: #34d399;
+      border-radius: 50%;
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      transition: left 0.08s ease-out, background 0.3s;
+    }
+    
+    .combo-pop {
+      animation: popIn 0.4s ease-out;
+    }
+    
+    @keyframes popIn {
+      0% {
+        transform: scale(0.5);
+        opacity: 0;
+      }
+      70% {
+        transform: scale(1.2);
+        opacity: 1;
+      }
+      100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+    
+    @keyframes pulse {
+      0%,
+      100% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.05);
+      }
+    }
+    
+    .score-pop {
+      animation: scoreUp 0.6s ease-out forwards;
+      position: absolute;
+      pointer-events: none;
+      font-weight: bold;
+      color: #fbbf24;
+      font-size: 18px;
+      z-index: 20;
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+    }
+    
+    @keyframes scoreUp {
+      0% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-40px);
+      }
+    }
+    
+    /* 响应式调整 */
+    @media (max-width: 768px) {
+      #preview-container {
+        width: 160px;
+        height: 120px;
+        bottom: 100px;
+        right: 10px;
+      }
+      .brake-btn {
+        width: 60px;
+        height: 60px;
+        font-size: 16px;
+      }
+      .ui-overlay.top-4.left-4 .text-4xl {
+        font-size: 1.75rem;
+      }
+      .ui-overlay.top-4.right-4 .text-4xl {
+        font-size: 1.75rem;
+      }
+    }
+  </style>
+</head>
+<body class="bg-black">
+
+  <div id="video-container">
+    <video id="input-video" autoplay playsinline muted loop></video>
+    <div id="loading-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/70 z-20 text-white transition-opacity duration-500">
+      <div class="loader mb-4"></div>
+      <p class="text-xl font-semibold" id="loading-text">正在请求摄像头权限…</p>
+      <p class="text-sm mt-2 text-gray-300">请允许使用摄像头以开始驾驶</p>
+      <button id="fallback-start-btn" class="mt-6 px-6 py-3 bg-emerald-500 hover:bg-emerald-600 rounded-full font-bold text-lg shadow-lg transition transform hover:scale-105 active:scale-95 hidden">
+        📷 手动启动摄像头
+      </button>
+    </div>
+  </div>
+
+  <div id="preview-container">
+    <canvas id="preview-canvas" width="320" height="240"></canvas>
+  </div>
+
+  <canvas id="three-canvas"></canvas>
+
+  <!-- 积分面板（增强） -->
+  <div class="ui-overlay top-4 right-4 flex flex-col gap-3 items-end">
+    <div class="bg-black/40 backdrop-blur-md rounded-2xl p-4 text-white shadow-xl border border-white/20 min-w-[160px] text-center transition-all duration-300">
+      <div class="text-xs uppercase tracking-widest text-yellow-300 mb-1">🏆 积分</div>
+      <div class="text-4xl font-bold text-yellow-400 transition-all duration-200" id="score-value">0</div>
+      <div class="text-xs text-gray-400 mt-1">最高 <span id="high-score-value">0</span></div>
+    </div>
+    <div id="combo-display" class="bg-black/40 backdrop-blur-md rounded-xl px-4 py-2 text-white shadow-lg border border-yellow-400/30 text-center hidden transition-all duration-300">
+      <span class="text-sm font-bold text-yellow-300">🔥 连击 ×<span id="combo-count">0</span></span>
+    </div>
+    <div id="dodge-message" class="bg-black/40 backdrop-blur-md rounded-xl px-3 py-1 text-white shadow-lg border border-green-400/30 text-center hidden transition-all duration-300">
+      <span class="text-xs font-bold text-green-300" id="dodge-text">✨ 完美闪避!</span>
+    </div>
+  </div>
+
+  <!-- 左侧面板 -->
+  <div class="ui-overlay top-4 left-4 flex flex-col gap-3">
+    <div class="bg-black/40 backdrop-blur-md rounded-2xl p-4 text-white shadow-xl border border-white/20 min-w-[140px]">
+      <div class="text-xs uppercase tracking-widest text-gray-300 mb-1">速度 km/h</div>
+      <div class="text-4xl font-bold transition-all duration-150" id="speed-value">0</div>
+      <div class="text-sm text-gray-400 mt-1" id="mode-indicator">⚪ 等待握持</div>
+    </div>
+    <div class="bg-black/40 backdrop-blur-md rounded-2xl p-4 text-white shadow-xl border border-white/20 flex flex-col items-center">
+      <span class="text-xs uppercase tracking-wider text-gray-300 mb-2">方向盘</span>
+      <div class="wheel-indicator">
+        <div class="wheel-dot" id="wheel-dot" style="left:50%; top:50%;"></div>
+      </div>
+      <span class="text-xs text-gray-400 mt-2" id="steering-degrees">0°</span>
+    </div>
+  </div>
+
+  <!-- 底部控制 -->
+  <div class="ui-overlay bottom-6 left-1/2 transform -translate-x-1/2 flex gap-6 items-center">
+    <button id="brake-button" class="brake-btn">⏹️<br>刹车</button>
+    <button id="reset-button" class="w-16 h-16 rounded-full bg-gray-800/70 backdrop-blur-md flex items-center justify-center text-white text-2xl shadow-xl border border-white/30 hover:bg-gray-700 transition transform hover:scale-105 active:scale-95">
+      🔄
+    </button>
+  </div>
+
+  <!-- 碰撞闪屏 -->
+  <div id="crash-flash" class="fixed inset-0 bg-red-600 opacity-0 pointer-events-none z-20 transition-opacity duration-100"></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous">
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous">
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ==================== DOM 元素 ====================
+    const videoElement = document.getElementById('input-video');
+    const canvasElement = document.getElementById('three-canvas');
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const loadingText = document.getElementById('loading-text');
+    const fallbackStartBtn = document.getElementById('fallback-start-btn');
+    const speedValueEl = document.getElementById('speed-value');
+    const modeIndicatorEl = document.getElementById('mode-indicator');
+    const wheelDot = document.getElementById('wheel-dot');
+    const steeringDegrees = document.getElementById('steering-degrees');
+    const brakeButton = document.getElementById('brake-button');
+    const resetButton = document.getElementById('reset-button');
+    const crashFlash = document.getElementById('crash-flash');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const previewCtx = previewCanvas.getContext('2d');
+    const scoreValueEl = document.getElementById('score-value');
+    const highScoreValueEl = document.getElementById('high-score-value');
+    const comboDisplay = document.getElementById('combo-display');
+    const comboCountEl = document.getElementById('combo-count');
+    const dodgeMessage = document.getElementById('dodge-message');
+    const dodgeText = document.getElementById('dodge-text');
+
+    // ==================== 状态变量 ====================
+    let cameraStream = null,
+      handsInstance = null,
+      isCameraActive = false;
+    let gripState = {
+      leftGrip: false,
+      rightGrip: false,
+      bothGrip: false,
+      steeringAngle: 0,
+      targetSteeringAngle: 0,
+      rightWristBaselineZ: null,
+      rightWristCurrentZ: 0,
+      throttle: 0,
+      // 平滑转向
+      smoothedSteeringAngle: 0,
+    };
+    let vehicleSpeed = 0;
+    const CRUISE_SPEED = 40 / 3.6; // 40 km/h -> m/s
+    const MAX_SPEED = 60 / 3.6;
+    const ACCELERATION = 10.0;
+    const FRICTION = 2.0;
+    const BRAKE_FORCE = 15.0;
+    let lastValidHandsTime = 0;
+    const HAND_LOSS_TOLERANCE = 0.5;
+    let isBraking = false;
+
+    // ==================== 积分系统 ====================
+    let score = 0;
+    let highScore = 0;
+    let distanceTraveled = 0;
+    let comboCounter = 0;
+    let gripDuration = 0;
+    const DISTANCE_SCORE_INTERVAL = 50; // 每50米
+    const DISTANCE_SCORE_POINTS = 5;
+    const DODGE_POINTS = 20;
+    const PERFECT_DODGE_POINTS = 30; // 新增：完美闪避（近距离）
+    const COLLISION_PENALTY = 15;
+    const GRIP_BONUS_INTERVAL = 3; // 每3秒握持奖励
+    const GRIP_BONUS_POINTS = 10;
+    let lastDistanceMilestone = 0;
+    let gripBonusTimer = 0;
+    let lastDodgeTime = 0;
+    const DODGE_COOLDOWN = 0.5; // 闪避消息冷却时间
+
+    // 加载最高分
+    try {
+      highScore = parseInt(localStorage.getItem('gestureDriveHighScore')) || 0;
+    } catch (e) {
+      highScore = 0;
+    }
+    highScoreValueEl.textContent = highScore;
+
+    // ==================== Three.js 设置 ====================
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvasElement,
+      alpha: true,
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xaaccff, 0.00035);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 2.2, 0.6);
+    camera.lookAt(0, 1.4, -15);
+    scene.add(camera);
+
+    // ==================== 光照优化 ====================
+    const ambientLight = new THREE.AmbientLight(0x8899cc, 0.8);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.0);
+    sunLight.position.set(30, 40, 20);
+    sunLight.castShadow = true;
+    sunLight.receiveShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.camera.near = 0.5;
+    sunLight.shadow.camera.far = 100;
+    sunLight.shadow.camera.left = -20;
+    sunLight.shadow.camera.right = 20;
+    sunLight.shadow.camera.top = 20;
+    sunLight.shadow.camera.bottom = -20;
+    sunLight.shadow.bias = -0.0001;
+    scene.add(sunLight);
+
+    const hemisphereLight = new THREE.HemisphereLight(0x87CEEB, 0x362907, 0.4);
+    scene.add(hemisphereLight);
+
+    // ==================== 天空与环境 ====================
+    scene.add(new THREE.Mesh(
+      new THREE.SphereGeometry(90, 32, 32),
+      new THREE.MeshStandardMaterial({ color: 0x87CEEB, side: THREE.BackSide, roughness: 1 })
+    ));
+
+    // 太阳光晕
+    const sunGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(2, 32, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffffcc, transparent: true, opacity: 0.3 })
+    );
+    sunGlow.position.copy(sunLight.position).normalize().multiplyScalar(80);
+    scene.add(sunGlow);
+
+    // 云朵
+    const clouds = [];
+
+    function createCloud(x, y, z) {
+      const g = new THREE.Group();
+      const m = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.75,
+        roughness: 0.8
+      });
+      [0.6, 0.8, 0.7, 0.5, 0.4].forEach((s, i) => {
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(s, 7), m);
+        sp.position.set(i * 0.6 - 0.9, Math.random() * 0.3, Math.random() * 0.4);
+        sp.castShadow = false;
+        g.add(sp);
+      });
+      g.position.set(x, y, z);
+      scene.add(g);
+      return g;
+    }
+    for (let i = 0; i < 25; i++) {
+      const cloud = createCloud(
+        (Math.random() - 0.5) * 70,
+        8 + Math.random() * 12,
+        -20 - Math.random() * 80
+      );
+      cloud.userData = { speed: 0.02 + Math.random() * 0.05 };
+      clouds.push(cloud);
+    }
+
+    // 远山
+    function createMountain(x, z, h, c = 0x888888) {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(
+        new THREE.ConeGeometry(2.5 + Math.random(), h, 8),
+        new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })
+      );
+      b.position.y = h / 2;
+      b.castShadow = b.receiveShadow = true;
+      g.add(b);
+      const s = new THREE.Mesh(
+        new THREE.ConeGeometry(1.8, h * 0.3, 8),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 })
+      );
+      s.position.y = h * 0.8;
+      s.castShadow = s.receiveShadow = true;
+      g.add(s);
+      // 山脚植被
+      const veg = new THREE.Mesh(
+        new THREE.ConeGeometry(1.2, h * 0.15, 6),
+        new THREE.MeshStandardMaterial({ color: 0x2E7D32, roughness: 0.9 })
+      );
+      veg.position.y = 0.3;
+      veg.receiveShadow = true;
+      g.add(veg);
+      g.position.set(x, 0, z);
+      scene.add(g);
+    }
+    createMountain(-12, -70, 8, 0x6B6B6B);
+    createMountain(10, -75, 10, 0x5A5A5A);
+    createMountain(-8, -85, 7.5, 0x707070);
+    createMountain(14, -80, 9, 0x666666);
+    createMountain(-15, -90, 6, 0x777777);
+    createMountain(8, -95, 11, 0x5C5C5C);
+
+    // ==================== 道路优化 ====================
+    const roadCanvas = document.createElement('canvas');
+    roadCanvas.width = 512;
+    roadCanvas.height = 2048; // 更长的纹理，减少重复感
+    const roadCtx = roadCanvas.getContext('2d');
+
+    // 沥青底色（带渐变）
+    const gradient = roadCtx.createLinearGradient(0, 0, 0, 2048);
+    gradient.addColorStop(0, '#2a2a2a');
+    gradient.addColorStop(0.5, '#333333');
+    gradient.addColorStop(1, '#2a2a2a');
+    roadCtx.fillStyle = gradient;
+    roadCtx.fillRect(0, 0, 512, 2048);
+
+    // 路面纹理
+    roadCtx.fillStyle = 'rgba(50,50,50,0.3)';
+    for (let i = 0; i < 200; i++) {
+      roadCtx.fillRect(Math.random() * 512, Math.random() * 2048, 2, 2);
+    }
+
+    // 车道线
+    roadCtx.strokeStyle = '#cccccc';
+    roadCtx.lineWidth = 3;
+    roadCtx.setLineDash([35, 25]);
+    for (let i = 1; i <= 2; i++) {
+      const x = (512 / 3) * i;
+      roadCtx.beginPath();
+      roadCtx.moveTo(x, 0);
+      roadCtx.lineTo(x, 2048);
+      roadCtx.stroke();
+    }
+
+    // 中央虚线
+    roadCtx.strokeStyle = '#ffffff';
+    roadCtx.lineWidth = 5;
+    roadCtx.setLineDash([40, 30]);
+    roadCtx.beginPath();
+    roadCtx.moveTo(256, 0);
+    roadCtx.lineTo(256, 2048);
+    roadCtx.stroke();
+
+    // 路边线
+    roadCtx.strokeStyle = '#ffffff';
+    roadCtx.lineWidth = 4;
+    roadCtx.setLineDash([]);
+    roadCtx.beginPath();
+    roadCtx.moveTo(20, 0);
+    roadCtx.lineTo(20, 2048);
+    roadCtx.stroke();
+    roadCtx.beginPath();
+    roadCtx.moveTo(492, 0);
+    roadCtx.lineTo(492, 2048);
+    roadCtx.stroke();
+
+    const roadTexture = new THREE.CanvasTexture(roadCanvas);
+    roadTexture.wrapS = roadTexture.wrapT = THREE.RepeatWrapping;
+    roadTexture.repeat.set(1, 10);
+    roadTexture.anisotropy = 4;
+
+    const roadMaterial = new THREE.MeshStandardMaterial({
+      map: roadTexture,
+      roughness: 0.75,
+      metalness: 0.1,
+      side: THREE.DoubleSide
+    });
+    const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(10, 200), roadMaterial);
+    roadMesh.rotation.x = -Math.PI / 2;
+    roadMesh.position.set(0, -0.05, -50);
+    roadMesh.receiveShadow = true;
+    scene.add(roadMesh);
+
+    // 路边标志
+    const roadMarkers = [];
+    for (let z = -80; z < 0; z += 15) {
+      [5.8, -5.8].forEach(x => {
+        const marker = new THREE.Mesh(
+          new THREE.BoxGeometry(0.1, 0.6, 0.1),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x444444, roughness: 0.3 })
+        );
+        marker.position.set(x, 0.3, z);
+        marker.castShadow = true;
+        scene.add(marker);
+        roadMarkers.push(marker);
+      });
+    }
+
+    // ==================== 装饰物 ====================
+    const decorObjects = [];
+
+    function createTree(x, z) {
+      const g = new THREE.Group();
+      const trunkHeight = 1.5 + Math.random() * 1;
+      const t = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.25, trunkHeight),
+        new THREE.MeshStandardMaterial({ color: 0x8B5A2B, roughness: 0.9 })
+      );
+      t.position.y = trunkHeight / 2;
+      t.castShadow = t.receiveShadow = true;
+      g.add(t);
+
+      const fm = new THREE.MeshStandardMaterial({ color: 0x2E7D32, roughness: 0.8 });
+      const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.5, 8), fm);
+      f1.position.y = trunkHeight + 0.5;
+      f1.castShadow = f1.receiveShadow = true;
+      g.add(f1);
+      const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.2, 8), fm);
+      f2.position.y = trunkHeight + 1.3;
+      f2.castShadow = f2.receiveShadow = true;
+      g.add(f2);
+      const f3 = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 8), fm);
+      f3.position.y = trunkHeight + 1.9;
+      f3.castShadow = f3.receiveShadow = true;
+      g.add(f3);
+
+      g.position.set(x, 0, z);
+      return g;
+    }
+
+    function createBush(x, z) {
+      const g = new THREE.Group();
+      const m = new THREE.MeshStandardMaterial({ color: 0x3B7A3B, roughness: 0.9 });
+      const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8), m);
+      b1.position.y = 0.2;
+      b1.castShadow = b1.receiveShadow = true;
+      g.add(b1);
+      const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8), m);
+      b2.position.set(0.2, 0.25, 0.1);
+      b2.castShadow = b2.receiveShadow = true;
+      g.add(b2);
+      g.position.set(x, 0, z);
+      return g;
+    }
+
+    for (let z = -80; z < 0; z += 8) {
+      // 间隔种植树木和灌木
+      if (z % 16 < 8) {
+        decorObjects.push(createTree(-5.2 + Math.random() * 0.6, z));
+        decorObjects.push(createTree(5.2 - Math.random() * 0.6, z));
+      } else {
+        decorObjects.push(createBush(-5.0, z));
+        decorObjects.push(createBush(5.0, z));
+      }
+      // 添加更远的树木
+      if (Math.random() < 0.4) {
+        decorObjects.push(createTree(-7.5 - Math.random() * 2, z));
+        decorObjects.push(createTree(7.5 + Math.random() * 2, z));
+      }
+    }
+    decorObjects.forEach(o => scene.add(o));
+
+    // ==================== 障碍物系统（优化） ====================
+    const obstacles = [];
+    const MAX_OBSTACLES = 10;
+    const OBSTACLE_SPAWN_DISTANCE = 35; // 更远的生成距离
+
+    function createCar(c = 0xff4444) {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 0.6, 4),
+        new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.4 })
+      );
+      b.position.y = 0.3;
+      b.castShadow = b.receiveShadow = true;
+      g.add(b);
+      const cb = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.45, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.2, metalness: 0.6 })
+      );
+      cb.position.y = 0.65;
+      cb.castShadow = cb.receiveShadow = true;
+      g.add(cb);
+      // 车窗
+      const win = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.25, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0x88bbff, roughness: 0.1, metalness: 0.3, transparent: true,
+          opacity: 0.6 })
+      );
+      win.position.y = 0.75;
+      g.add(win);
+      // 车灯
+      const hl = new THREE.Mesh(
+        new THREE.SphereGeometry(0.15, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffffaa })
+      );
+      hl.position.set(0.6, 0.35, -1.8);
+      g.add(hl);
+      const hr = hl.clone();
+      hr.position.x = -0.6;
+      g.add(hr);
+      return g;
+    }
+
+    function createPedestrian() {
+      const g = new THREE.Group();
+      const t = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.25, 0.3, 1.2),
+        new THREE.MeshStandardMaterial({ color: 0x2244aa, roughness: 0.7 })
+      );
+      t.position.y = 0.85;
+      t.castShadow = t.receiveShadow = true;
+      g.add(t);
+      const h = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22),
+        new THREE.MeshStandardMaterial({ color: 0xffccaa, roughness: 0.6 })
+      );
+      h.position.y = 1.6;
+      h.castShadow = h.receiveShadow = true;
+      g.add(h);
+      // 腿
+      [0.15, -0.15].forEach(dx => {
+        const leg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.07, 0.6),
+          new THREE.MeshStandardMaterial({ color: 0x333333 })
+        );
+        leg.position.set(dx, 0.3, 0);
+        g.add(leg);
+      });
+      return g;
+    }
+
+    function createBicycle() {
+      const g = new THREE.Group();
+      const wg = new THREE.TorusGeometry(0.35, 0.08, 8, 16);
+      const wm = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3, metalness: 0.5 });
+      const w1 = new THREE.Mesh(wg, wm);
+      w1.position.set(0, 0, -0.6);
+      g.add(w1);
+      const w2 = new THREE.Mesh(wg, wm);
+      w2.position.set(0, 0, 0.6);
+      g.add(w2);
+      const f = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.08, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8, roughness: 0.3 })
+      );
+      f.position.set(0, 0.5, 0);
+      g.add(f);
+      const s = new THREE.Mesh(
+        new THREE.BoxGeometry(0.25, 0.08, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x654321 })
+      );
+      s.position.set(0, 0.65, 0);
+      g.add(s);
+      return g;
+    }
+
+    function createCow() {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 0.5, 1.2),
+        new THREE.MeshStandardMaterial({ color: 0x8B5A2B, roughness: 0.8 })
+      );
+      b.position.y = 0.5;
+      g.add(b);
+      const h = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.4, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0xA0522D })
+      );
+      h.position.set(0, 0.7, 0.8);
+      g.add(h);
+      // 角
+      const horn = new THREE.Mesh(
+        new THREE.ConeGeometry(0.05, 0.2, 6),
+        new THREE.MeshStandardMaterial({ color: 0xdddddd })
+      );
+      horn.position.set(0.12, 1.0, 0.9);
+      g.add(horn);
+      const horn2 = horn.clone();
+      horn2.position.x = -0.12;
+      g.add(horn2);
+      return g;
+    }
+
+    function createHorse() {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(0.7, 0.6, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.7 })
+      );
+      b.position.y = 0.7;
+      g.add(b);
+      const n = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.2, 0.25, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0x8B4513 })
+      );
+      n.position.set(0, 1.1, 0.9);
+      g.add(n);
+      const h = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.4, 0.6),
+        new THREE.MeshStandardMaterial({ color: 0x654321 })
+      );
+      h.position.set(0, 1.5, 1.2);
+      g.add(h);
+      return g;
+    }
+
+    function spawnObstacle() {
+      if (obstacles.length >= MAX_OBSTACLES) return;
+      const types = ['car', 'car', 'pedestrian', 'bicycle', 'cow', 'horse'];
+      const type = types[Math.floor(Math.random() * types.length)];
+      const lane = (Math.floor(Math.random() * 3) - 1) * 2.5;
+      const z = -OBSTACLE_SPAWN_DISTANCE - Math.random() * 25;
+      let obj;
+      const carColors = [0xff4444, 0x4488ff, 0xffaa00, 0x44ff44, 0xffffff, 0x222222, 0xff88aa, 0x88aaff];
+      switch (type) {
+        case 'car':
+          obj = createCar(carColors[Math.floor(Math.random() * carColors.length)]);
+          break;
+        case 'pedestrian':
+          obj = createPedestrian();
+          break;
+        case 'bicycle':
+          obj = createBicycle();
+          break;
+        case 'cow':
+          obj = createCow();
+          break;
+        case 'horse':
+          obj = createHorse();
+          break;
+      }
+      obj.position.set(lane, 0, z);
+      obj.userData = {
+        type,
+        speed: (type === 'pedestrian' || type === 'cow' || type === 'horse') ?
+          (Math.random() * 0.3 + 0.05) : (Math.random() * 0.5 - 0.25),
+        scored: false,
+        collided: false,
+        almostScored: false,
+      };
+      scene.add(obj);
+      obstacles.push(obj);
+    }
+
+    // 初始生成障碍物
+    for (let i = 0; i < 6; i++) {
+      const obj = obstacles.length;
+      spawnObstacle();
+      if (obstacles.length > obj) {
+        obstacles[obstacles.length - 1].position.z = -10 - i * 8;
+      }
+    }
+
+    // ==================== 3D方向盘 ====================
+    const steeringWheelGroup = new THREE.Group();
+    const rimRadius = 0.32,
+      hubRadius = 0.1,
+      spokeLength = rimRadius - hubRadius;
+    const rimGeo = new THREE.TorusGeometry(rimRadius, 0.05, 16, 32);
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: 0x333333,
+      roughness: 0.4,
+      metalness: 0.7
+    });
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.castShadow = true;
+    steeringWheelGroup.add(rim);
+
+    const spokeMat = new THREE.MeshStandardMaterial({
+      color: 0x888888,
+      roughness: 0.3,
+      metalness: 0.8
+    });
+    for (let i = 0; i < 3; i++) {
+      const angle = (i / 3) * Math.PI * 2;
+      const spoke = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, spokeLength, 0.04),
+        spokeMat
+      );
+      spoke.position.set(
+        Math.cos(angle) * (hubRadius + spokeLength / 2),
+        Math.sin(angle) * (hubRadius + spokeLength / 2),
+        0
+      );
+      spoke.rotation.z = angle;
+      spoke.castShadow = true;
+      steeringWheelGroup.add(spoke);
+    }
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(hubRadius, hubRadius, 0.08, 16),
+      new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.2, metalness: 0.9 })
+    );
+    hub.rotation.x = Math.PI / 2;
+    hub.castShadow = true;
+    steeringWheelGroup.add(hub);
+
+    steeringWheelGroup.position.set(0, 1.45, -0.7);
+    steeringWheelGroup.rotation.x = -0.25;
+    scene.add(steeringWheelGroup);
+
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: 0x00ff88,
+      transparent: true,
+      opacity: 0.6
+    });
+    const leftMarker = new THREE.Mesh(new THREE.SphereGeometry(0.06), markerMat);
+    leftMarker.position.set(-rimRadius, 0, 0);
+    steeringWheelGroup.add(leftMarker);
+    const rightMarker = new THREE.Mesh(new THREE.SphereGeometry(0.06), markerMat);
+    rightMarker.position.set(rimRadius, 0, 0);
+    steeringWheelGroup.add(rightMarker);
+
+    // ==================== 车速表 ====================
+    const dashboardCanvas = document.createElement('canvas');
+    dashboardCanvas.width = 200;
+    dashboardCanvas.height = 100;
+    const dashCtx = dashboardCanvas.getContext('2d');
+    const dashboardTexture = new THREE.CanvasTexture(dashboardCanvas);
+    const dashboardPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.6, 0.3),
+      new THREE.MeshBasicMaterial({ map: dashboardTexture, transparent: true, opacity: 0.8 })
+    );
+    dashboardPlane.position.set(0, 1.2, -0.5);
+    dashboardPlane.rotation.x = -0.3;
+    scene.add(dashboardPlane);
+
+    function updateDashboard() {
+      dashCtx.clearRect(0, 0, 200, 100);
+      dashCtx.fillStyle = 'rgba(0,0,0,0.6)';
+      dashCtx.beginPath();
+      dashCtx.roundRect(0, 0, 200, 100, 15);
+      dashCtx.fill();
+      dashCtx.fillStyle = '#00ff88';
+      dashCtx.font = 'bold 36px monospace';
+      const speedKmh = Math.round(vehicleSpeed * 3.6);
+      dashCtx.textAlign = 'center';
+      dashCtx.fillText(`${speedKmh}`, 100, 55);
+      dashCtx.font = '14px monospace';
+      dashCtx.fillText('km/h', 100, 75);
+      dashboardTexture.needsUpdate = true;
+    }
+
+    // ==================== 粒子效果 ====================
+    const particlesGeometry = new THREE.BufferGeometry();
+    const particlesCount = 100;
+    const posArray = new Float32Array(particlesCount * 3);
+    for (let i = 0; i < particlesCount; i++) {
+      posArray[i * 3] = (Math.random() - 0.5) * 12;
+      posArray[i * 3 + 1] = Math.random() * 3;
+      posArray[i * 3 + 2] = -Math.random() * 50;
+    }
+    particlesGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+    const particlesMaterial = new THREE.PointsMaterial({
+      size: 0.02,
+      color: 0xffffcc,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+    });
+    const particles = new THREE.Points(particlesGeometry, particlesMaterial);
+    scene.add(particles);
+
+    // ==================== 手势识别 ====================
+    async function initMediaPipe() {
+      const hands = new Hands({
+        locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}`
+      });
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.6,
+        minTrackingConfidence: 0.45,
+        selfieMode: true,
+      });
+      hands.onResults((r) => {
+        lastValidHandsTime = performance.now() / 1000;
+        processHands(r);
+        drawPreview(r);
+      });
+      return hands;
+    }
+
+    const HAND_CONNECTIONS = [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [0, 5],
+      [5, 6],
+      [6, 7],
+      [7, 8],
+      [0, 9],
+      [9, 10],
+      [10, 11],
+      [11, 12],
+      [0, 13],
+      [13, 14],
+      [14, 15],
+      [15, 16],
+      [0, 17],
+      [17, 18],
+      [18, 19],
+      [19, 20],
+      [5, 9],
+      [9, 13],
+      [13, 17]
+    ];
+
+    function drawPreview(r) {
+      if (!previewCtx || !videoElement.readyState) return;
+      const w = previewCanvas.width,
+        h = previewCanvas.height;
+      previewCtx.clearRect(0, 0, w, h);
+      previewCtx.drawImage(videoElement, 0, 0, w, h);
+
+      if (r.multiHandLandmarks) {
+        for (const lm of r.multiHandLandmarks) {
+          previewCtx.fillStyle = '#00ff88';
+          for (const p of lm) {
+            const x = (1 - p.x) * w;
+            previewCtx.beginPath();
+            previewCtx.arc(x, p.y * h, 4, 0, 2 * Math.PI);
+            previewCtx.fill();
+          }
+          previewCtx.strokeStyle = '#00ff88';
+          previewCtx.lineWidth = 2;
+          for (const [i, j] of HAND_CONNECTIONS) {
+            const a = lm[i],
+              b = lm[j];
+            previewCtx.beginPath();
+            previewCtx.moveTo((1 - a.x) * w, a.y * h);
+            previewCtx.lineTo((1 - b.x) * w, b.y * h);
+            previewCtx.stroke();
+          }
+        }
+      }
+    }
+
+    function processHands(r) {
+      if (!r.multiHandLandmarks || r.multiHandLandmarks.length < 2) {
+        gripState.bothGrip = false;
+        return;
+      }
+      const lm = r.multiHandLandmarks,
+        hd = r.multiHandedness;
+      let lh = null,
+        rh = null;
+      for (let i = 0; i < lm.length; i++) {
+        if (hd[i].label === 'Left') lh = lm[i];
+        else if (hd[i].label === 'Right') rh = lm[i];
+      }
+      if (!lh || !rh) {
+        gripState.bothGrip = false;
+        return;
+      }
+
+      function isFist(h) {
+        const d = Math.hypot(h[4].x - h[8].x, h[4].y - h[8].y, h[4].z - h[8].z);
+        return d < 0.09 && h[12].y > h[10].y && h[16].y > h[14].y && h[20].y > h[18].y;
+      }
+      gripState.leftGrip = isFist(lh);
+      gripState.rightGrip = isFist(rh);
+      const lw = lh[0],
+        rw = rh[0],
+        dist = Math.abs(rw.x - lw.x);
+      gripState.bothGrip =
+        gripState.leftGrip &&
+        gripState.rightGrip &&
+        lw.y > 0.4 &&
+        rw.y > 0.4 &&
+        dist > 0.05 &&
+        dist < 0.6;
+
+      if (gripState.bothGrip) {
+        const ra = Math.atan2(rw.y - lw.y, rw.x - lw.x) * (180 / Math.PI);
+        gripState.targetSteeringAngle = Math.max(-90, Math.min(90, ra * 1.2));
+      } else {
+        gripState.targetSteeringAngle = 0;
+      }
+
+      function isOpenHand(h) {
+        return Math.hypot(h[4].x - h[8].x, h[4].y - h[8].y) > 0.12;
+      }
+      gripState.throttle = ((lh && isOpenHand(lh)) || (rh && isOpenHand(rh))) ? -1 : 0;
+    }
+
+    // ==================== 车辆物理更新 ====================
+    function createScorePopup(x, y, text, color = '#fbbf24') {
+      const popup = document.createElement('div');
+      popup.className = 'score-pop';
+      popup.textContent = text;
+      popup.style.cssText = `
+        left: ${x}px;
+        top: ${y}px;
+        color: ${color};
+      `;
+      document.body.appendChild(popup);
+      setTimeout(() => popup.remove(), 600);
+    }
+
+    function flashElement(el, className = 'combo-pop') {
+      el.classList.add(className);
+      setTimeout(() => el.classList.remove(className), 400);
+    }
+
+    function updateVehicle(dt) {
+      const now = performance.now() / 1000;
+
+      // 手势丢失处理
+      if (now - lastValidHandsTime > HAND_LOSS_TOLERANCE) {
+        gripState.bothGrip = false;
+        gripState.throttle = 0;
+      }
+
+      // 平滑转向
+      gripState.steeringAngle += (gripState.targetSteeringAngle - gripState.steeringAngle) * Math.min(1, dt * 8);
+
+      // 油门/刹车逻辑
+      const effectiveThrottle = isBraking ? -1 : gripState.throttle;
+
+      if (gripState.bothGrip) {
+        const targetSpeed = CRUISE_SPEED;
+        vehicleSpeed += (targetSpeed - vehicleSpeed) * Math.min(1, dt * 3);
+        gripDuration += dt;
+        gripBonusTimer += dt;
+        if (gripBonusTimer >= GRIP_BONUS_INTERVAL) {
+          gripBonusTimer -= GRIP_BONUS_INTERVAL;
+          score += GRIP_BONUS_POINTS;
+          const scoreEl = scoreValueEl.getBoundingClientRect();
+          createScorePopup(scoreEl.right, scoreEl.top, `+${GRIP_BONUS_POINTS}`, '#fbbf24');
+        }
+      } else {
+        const dec = effectiveThrottle < 0 ? BRAKE_FORCE : FRICTION;
+        vehicleSpeed = Math.max(0, vehicleSpeed - dec * dt);
+        gripDuration = 0;
+        gripBonusTimer = 0;
+      }
+
+      // 距离计分
+      const move = vehicleSpeed * dt;
+      distanceTraveled += move;
+      const currentMilestone = Math.floor(distanceTraveled / DISTANCE_SCORE_INTERVAL);
+      if (currentMilestone > lastDistanceMilestone) {
+        const points = (currentMilestone - lastDistanceMilestone) * DISTANCE_SCORE_POINTS;
+        score += points;
+        lastDistanceMilestone = currentMilestone;
+        if (points >= DISTANCE_SCORE_POINTS) {
+          const scoreEl = scoreValueEl.getBoundingClientRect();
+          createScorePopup(scoreEl.right, scoreEl.top, `+${points}`, '#fbbf24');
+        }
+      }
+
+      // 路面纹理滚动
+      roadTexture.offset.y += move * 0.5;
+
+      // 移动装饰物
+      decorObjects.forEach(o => {
+        o.position.z += move;
+        if (o.position.z > 10) o.position.z -= 90;
+      });
+      roadMarkers.forEach(m => {
+        m.position.z += move;
+        if (m.position.z > 10) m.position.z -= 90;
+      });
+
+      // 移动云朵
+      clouds.forEach(c => {
+        c.position.z += move * c.userData.speed;
+        if (c.position.z > 10) c.position.z -= 90;
+      });
+
+      // 粒子动画
+      const posAttr = particlesGeometry.attributes.position;
+      for (let i = 0; i < particlesCount; i++) {
+        posAttr.array[i * 3 + 2] += move * (0.8 + Math.random() * 0.4);
+        if (posAttr.array[i * 3 + 2] > 5) {
+          posAttr.array[i * 3 + 2] = -45 - Math.random() * 20;
+          posAttr.array[i * 3] = (Math.random() - 0.5) * 12;
+        }
+      }
+      posAttr.needsUpdate = true;
+
+      // 移动障碍物
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.position.z += move;
+
+        // 横向移动
+        if (obs.userData.speed && Math.abs(obs.userData.speed) > 0.01) {
+          obs.position.x += obs.userData.speed * dt;
+          if (Math.abs(obs.position.x) > 5.5) obs.userData.speed *= -1;
+        }
+
+        // 闪避检测
+        const dz = obs.position.z;
+        if (dz > -2.0 && dz < 2.0 && !obs.userData.scored && !obs.userData.collided) {
+          obs.userData.scored = true;
+          comboCounter++;
+          const isCloseCall = Math.abs(dz) < 0.8;
+          const dodgePoints = isCloseCall ? PERFECT_DODGE_POINTS : DODGE_POINTS;
+          score += dodgePoints;
+          const scoreEl = scoreValueEl.getBoundingClientRect();
+          createScorePopup(scoreEl.right, scoreEl.top, `+${dodgePoints}`, isCloseCall ? '#ff6b6b' : '#4ecdc4');
+
+          if (comboCounter >= 3) {
+            comboDisplay.classList.remove('hidden');
+            comboCountEl.textContent = comboCounter;
+            flashElement(comboDisplay);
+          }
+
+          // 显示闪避消息
+          if (now - lastDodgeTime > DODGE_COOLDOWN) {
+            lastDodgeTime = now;
+            dodgeMessage.classList.remove('hidden');
+            dodgeText.textContent = isCloseCall ? '🔥 完美闪避!' : '✨ 闪避成功!';
+            flashElement(dodgeMessage);
+            setTimeout(() => dodgeMessage.classList.add('hidden'), 1500);
+          }
+        }
+
+        // 移除远处障碍物
+        if (obs.position.z > 15) {
+          scene.remove(obs);
+          obstacles.splice(i, 1);
+        }
+      }
+
+      // 补充障碍物
+      while (obstacles.length < MAX_OBSTACLES) spawnObstacle();
+
+      // 横向移动（转向）
+      const lateral = gripState.steeringAngle / 90 * 4.5;
+      const dx = lateral * dt;
+      decorObjects.forEach(o => o.position.x -= dx);
+      obstacles.forEach(o => o.position.x -= dx);
+      roadMarkers.forEach(m => m.position.x -= dx);
+      roadMesh.position.x -= dx;
+
+      // 碰撞检测
+      const vBox = new THREE.Box3(
+        new THREE.Vector3(-0.9, 0, -1.5),
+        new THREE.Vector3(0.9, 1.2, 1.5)
+      );
+      obstacles.forEach(obs => {
+        const obsBox = new THREE.Box3().setFromObject(obs);
+        if (vBox.intersectsBox(obsBox)) {
+          if (!obs.userData.collided) {
+            obs.userData.collided = true;
+            score = Math.max(0, score - COLLISION_PENALTY);
+            comboCounter = 0;
+            comboDisplay.classList.add('hidden');
+            dodgeMessage.classList.add('hidden');
+            const scoreEl = scoreValueEl.getBoundingClientRect();
+            createScorePopup(scoreEl.right, scoreEl.top, `-${COLLISION_PENALTY}`, '#ef4444');
+          }
+          vehicleSpeed *= 0.3;
+          crashFlash.classList.add('opacity-60');
+          setTimeout(() => crashFlash.classList.remove('opacity-60'), 150);
+          obs.position.x += (Math.random() - 0.5) * 3;
+          obs.position.z += 2;
+        }
+      });
+
+      // 更新最高分
+      if (score > highScore) {
+        highScore = score;
+        highScoreValueEl.textContent = highScore;
+        try {
+          localStorage.setItem('gestureDriveHighScore', highScore);
+        } catch (e) {}
+      }
+
+      // 3D方向盘反馈
+      steeringWheelGroup.rotation.z = THREE.MathUtils.degToRad(gripState.steeringAngle);
+      rim.material.color.set(gripState.bothGrip ? 0x44aa44 : 0x333333);
+      leftMarker.material.opacity = gripState.bothGrip ? 0.9 : 0.3;
+      rightMarker.material.opacity = gripState.bothGrip ? 0.9 : 0.3;
+
+      // 更新仪表盘
+      updateDashboard();
+    }
+
+    // ==================== UI更新 ====================
+    function updateUI() {
+      const speedKmh = Math.round(vehicleSpeed * 3.6);
+      speedValueEl.textContent = speedKmh;
+      modeIndicatorEl.innerHTML = gripState.bothGrip ?
+        (speedKmh > 45 ? '🟡 高速巡航' : '🟢 巡航中') :
+        '⚪ 等待握持';
+      wheelDot.style.left = `${50 + (gripState.steeringAngle / 90) * 45}%`;
+      wheelDot.style.background = gripState.bothGrip ? '#34d399' : '#888888';
+      steeringDegrees.textContent = `${Math.round(gripState.steeringAngle)}°`;
+      scoreValueEl.textContent = score;
+
+      // 高亮速度颜色
+      if (speedKmh > 50) {
+        speedValueEl.style.color = '#ef4444';
+      } else if (speedKmh > 35) {
+        speedValueEl.style.color = '#fbbf24';
+      } else if (speedKmh > 5) {
+        speedValueEl.style.color = '#34d399';
+      } else {
+        speedValueEl.style.color = '#ffffff';
+      }
+
+      // 预览窗口透明度控制
+      const previewContainer = document.getElementById('preview-container');
+      if (gripState.bothGrip && Date.now() / 1000 - lastValidHandsTime < 1) {
+        previewContainer.style.opacity = '1';
+      } else {
+        previewContainer.style.opacity = '0.5';
+      }
+    }
+
+    // ==================== 动画循环 ====================
+    let lastTime = performance.now();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.1, (performance.now() - lastTime) / 1000);
+      lastTime = performance.now();
+      if (isCameraActive) updateVehicle(dt);
+      updateUI();
+      renderer.render(scene, camera);
+    }
+
+    // ==================== 摄像头初始化 ====================
+    async function startCamera() {
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            facingMode: 'user'
+          }
+        });
+        videoElement.srcObject = cameraStream;
+        await videoElement.play();
+        loadingText.textContent = '正在加载手势识别…';
+
+        handsInstance = await initMediaPipe();
+        const ch = new Camera(videoElement, {
+          onFrame: async () => {
+            await handsInstance.send({ image: videoElement });
+          },
+          width: 1280,
+          height: 720,
+        });
+        ch.start();
+        isCameraActive = true;
+        loadingOverlay.style.opacity = '0';
+        setTimeout(() => loadingOverlay.classList.add('hidden'), 500);
+        lastValidHandsTime = performance.now() / 1000;
+      } catch (err) {
+        console.warn('摄像头错误:', err);
+        loadingText.textContent = '需要摄像头权限';
+        fallbackStartBtn.classList.remove('hidden');
+        fallbackStartBtn.addEventListener('click', startCamera, { once: true });
+      }
+    }
+
+    // ==================== 事件监听 ====================
+    window.addEventListener('load', () => {
+      startCamera();
+      animate();
+    });
+
+    // 刹车按钮 - 支持键盘和触摸
+    brakeButton.addEventListener('mousedown', () => { isBraking = true; });
+    brakeButton.addEventListener('mouseup', () => { isBraking = false; });
+    brakeButton.addEventListener('mouseleave', () => { isBraking = false; });
+    brakeButton.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      isBraking = true;
+    });
+    brakeButton.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      isBraking = false;
+    });
+
+    // 键盘控制
+    document.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        isBraking = true;
+      }
+    });
+    document.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Spacebar') {
+        isBraking = false;
+      }
+    });
+
+    // 重置按钮
+    resetButton.addEventListener('click', () => {
+      vehicleSpeed = 0;
+      score = 0;
+      distanceTraveled = 0;
+      lastDistanceMilestone = 0;
+      comboCounter = 0;
+      gripDuration = 0;
+      gripBonusTimer = 0;
+      comboDisplay.classList.add('hidden');
+      dodgeMessage.classList.add('hidden');
+      gripState.steeringAngle = gripState.targetSteeringAngle = 0;
+      gripState.smoothedSteeringAngle = 0;
+      gripState.throttle = 0;
+      isBraking = false;
+      obstacles.forEach(o => scene.remove(o));
+      obstacles.length = 0;
+      for (let i = 0; i < 6; i++) spawnObstacle();
+      roadTexture.offset.y = 0;
+      // 重置装饰物位置
+      decorObjects.forEach((o, i) => {
+        o.position.z = -80 + (i % 12) * 8;
+      });
+      roadMarkers.forEach((m, i) => {
+        m.position.z = -80 + (i % 6) * 15;
+      });
+    });
+
+    // 窗口调整
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    });
+
+    // 处理页面可见性变化
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        isBraking = true;
+        gripState.throttle = -1;
+      } else {
+        isBraking = false;
+        gripState.throttle = 0;
+        lastValidHandsTime = performance.now() / 1000;
+      }
+    });
+
+    console.log('🚗 手势驾驶模拟器已就绪');
+    console.log('   - 双手握拳 = 巡航驾驶');
+    console.log('   - 转动手腕 = 转向');
+    console.log('   - 张开手掌 = 刹车');
+    console.log('   - 按钮/空格键 = 手动刹车');
+    console.log('   - 躲避障碍物获得积分');
+  </script>
+</body>
+</html>
